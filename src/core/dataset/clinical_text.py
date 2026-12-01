@@ -1,7 +1,7 @@
 """Normalização de ID de prontuário e carregamento do texto clínico completo.
 
 O CSV bruto (`CSV_ORIGINAL`) tem dois formatos de ID pro mesmo prontuário —
-puro (`"PRONT-027"`) e prefixado (`"PACIENTE - PRONT-027"`) — por
+puro (`"1234567"`) e prefixado (`"PACIENTE - 1234567"`) — por
 inconsistência na exportação da fonte. Sem normalizar, qualquer
 `groupby`/lookup por string exata trata isso como dois prontuários
 diferentes, dividindo o histórico clínico real do paciente em dois grupos.

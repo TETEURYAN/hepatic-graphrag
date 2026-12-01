@@ -19,6 +19,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from src.core.dataset.clinical_text import carrega_texto_por_prontuario  # noqa: E402
+from src.core.dataset.pseudonimos import resolve, resolve_lista  # noqa: E402
 from src.core.paths import CSV_ORIGINAL, GRAPHRAG_DATA, GRAPHRAG_ROOT, bootstrap_sys_path  # noqa: E402
 from src.core.query.runner import run_graphrag_query  # noqa: E402
 
@@ -26,7 +27,7 @@ bootstrap_sys_path(Path(__file__).resolve().parent)
 from parser_doencas import DOENCAS_VALIDAS, extrai_doencas  # noqa: E402
 
 # Pacientes novos, nunca testados em nenhum experimento anterior de custo/tuning
-PACIENTES_TESTE = ["PRONT-037", "PRONT-043"]  # dois que estavam entre os timeouts originais de S6
+PACIENTES_TESTE = resolve_lista(["PRONT-037", "PRONT-043"])  # dois que estavam entre os timeouts originais de S6
 
 SISTEMAS = [
     {"id": "S5", "method": "global", "community_level": 1},

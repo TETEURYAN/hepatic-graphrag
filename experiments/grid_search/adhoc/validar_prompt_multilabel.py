@@ -35,6 +35,7 @@ bootstrap_sys_path(Path(__file__).resolve().parent)
 
 from parser_doencas import DOENCAS_VALIDAS, extrai_doencas  # noqa: E402
 from src.core.dataset.clinical_text import carrega_texto_por_prontuario  # noqa: E402
+from src.core.dataset.pseudonimos import resolve, resolve_lista  # noqa: E402
 from src.core.query.progress import ProgressTracker  # noqa: E402
 from src.core.query.runner import default_timeout, run_graphrag_query  # noqa: E402
 
@@ -56,13 +57,13 @@ SISTEMAS = [
 # Subconjunto dos 23 "completamente errados" (single-label): 3 casos de
 # hipertensao_portal (a hipótese principal — causa vs. consequência) + 2
 # outras classes, pra checar formato multilabel em geral.
-PRONTUARIOS_TESTE = [
+PRONTUARIOS_TESTE = resolve_lista([
     "PRONT-013",   # verdade: hipertensao_portal
     "PRONT-018",   # verdade: hipertensao_portal
     "PRONT-024",   # verdade: hipertensao_portal
     "PRONT-012",   # verdade: esquistossomose
     "PRONT-047",  # verdade: hemorragia_digestiva_alta
-]
+])
 
 PROGRESSO_PATH = PROGRESSO_GRID_DIR / "progresso_multilabel_validacao_v3.json"
 

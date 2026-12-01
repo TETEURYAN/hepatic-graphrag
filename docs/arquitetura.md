@@ -71,8 +71,8 @@ defaults assumem a convenção de pastas deste repositório (ver
 sobrescrito via `.env`.
 
 **`dataset/clinical_text.py`** resolve uma inconsistência da fonte de dados:
-o CSV bruto tem dois formatos de ID para o mesmo prontuário (`"PRONT-027"` e
-`"PACIENTE - PRONT-027"`). `carrega_texto_por_prontuario()` normaliza o ID e
+o CSV bruto tem dois formatos de ID para o mesmo prontuário (`"1234567"` e
+`"PACIENTE - 1234567"`). `carrega_texto_por_prontuario()` normaliza o ID e
 concatena cronologicamente todos os atendimentos de um mesmo paciente num
 único texto — usado por todo experimento que precisa do texto completo de
 um prontuário.

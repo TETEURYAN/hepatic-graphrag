@@ -50,12 +50,13 @@ from src.core.paths import (  # noqa: E402
 bootstrap_sys_path(Path(__file__).resolve().parent)
 from parser_doencas import DOENCAS_VALIDAS, extrai_doencas  # noqa: E402
 from src.core.dataset.clinical_text import carrega_texto_por_prontuario  # noqa: E402
+from src.core.dataset.pseudonimos import resolve, resolve_lista  # noqa: E402
 from src.core.query.runner import default_timeout, run_graphrag_query  # noqa: E402
 
 API_KEY = os.environ["GRAPHRAG_API_KEY"]
 SALDO_MINIMO = 0.20  # USD
 
-PRONTUARIOS_TESTE = ["PRONT-018", "PRONT-012"]  # diferentes do PRONT-013 já usado antes
+PRONTUARIOS_TESTE = resolve_lista(["PRONT-018", "PRONT-012"])  # diferentes do PRONT-013 já usado antes
 
 CONFIG_TUNED = GRAPHRAG_ROOT / "settings_custo_tuned.yaml"
 

@@ -70,6 +70,12 @@ DATASET_ANONIMIZADO = _env_path("DATASET_ANONIMIZADO", REPO_ROOT / "data" / "col
 GROUND_TRUTH_CSV = _env_path("GROUND_TRUTH_CSV", REPO_ROOT / "progresso" / "ground_truth_segunda_opiniao.csv")
 ANOTACAO_PROGRESSO = _env_path("ANOTACAO_PROGRESSO", REPO_ROOT / "progresso" / "anotacao_progresso.json")
 
+# Mapa local (não versionado) entre os pseudônimos PRONT-NNN usados no repositório
+# e os números reais de prontuário -- ver src/core/dataset/pseudonimos.py
+PSEUDONIMOS_PRONTUARIOS = _env_path(
+    "PSEUDONIMOS_PRONTUARIOS", REPO_ROOT / "progresso" / "pseudonimos_prontuarios.json"
+)
+
 # Candidatos à expansão do ground truth (filtro regex + crivo LLM sobre os
 # prontuários fora do ground truth original — ver experiments/ground_truth_expansion/)
 CANDIDATOS_EXPANSAO_GT = _env_path(

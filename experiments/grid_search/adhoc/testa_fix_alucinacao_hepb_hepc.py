@@ -60,6 +60,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from src.core.dataset.clinical_text import carrega_texto_por_prontuario  # noqa: E402
+from src.core.dataset.pseudonimos import resolve, resolve_lista  # noqa: E402
 from src.core.paths import CSV_ORIGINAL, GRAPHRAG_DATA, GRAPHRAG_ROOT  # noqa: E402
 from src.core.query.runner import run_graphrag_query  # noqa: E402
 
@@ -83,7 +84,7 @@ DRIFT_SEARCH_TUNED = {
 
 # pacientes com falso positivo de hepatite B ou C no drift (S7/S8) original,
 # com a doença alvo (a que o drift alucinou/errou) e o mecanismo observado
-PACIENTES_TESTE = [
+PACIENTES_TESTE = [(resolve(pid), doenca, mecanismo) for pid, doenca, mecanismo in [
     ("PRONT-002",  "hepatite_b", "alucinacao_pura"),
     ("PRONT-006", "hepatite_b", "confusao_vacinal"),
     ("PRONT-009", "hepatite_b", "promocao_contextual"),
@@ -91,7 +92,7 @@ PACIENTES_TESTE = [
     ("PRONT-021", "hepatite_c", "ignora_cura"),
     ("PRONT-022", "hepatite_c", "ignora_cura"),
     ("PRONT-023", "hepatite_c", "ignora_cura"),
-]
+]]
 
 PROMPT_V4_EXTRA = (
     "\n\nATENÇÃO a mais três regras, específicas para hepatite B e C:\n"

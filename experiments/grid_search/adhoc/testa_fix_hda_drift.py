@@ -23,6 +23,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from src.core.dataset.clinical_text import carrega_texto_por_prontuario  # noqa: E402
+from src.core.dataset.pseudonimos import resolve, resolve_lista  # noqa: E402
 from src.core.paths import CSV_ORIGINAL, GRAPHRAG_DATA, GRAPHRAG_ROOT  # noqa: E402
 from src.core.query.runner import run_graphrag_query  # noqa: E402
 
@@ -45,10 +46,10 @@ DRIFT_SEARCH_TUNED = {
 }
 
 # amostra de pacientes onde S7 (prompt ANTIGO) deu falso positivo de HDA
-PACIENTES_TESTE = [
+PACIENTES_TESTE = resolve_lista([
     "PRONT-001", "PRONT-002", "PRONT-003", "PRONT-004", "PRONT-005", "PRONT-006",
     "PRONT-010", "PRONT-011", "PRONT-012", "PRONT-014", "PRONT-016", "PRONT-017",
-]
+])
 
 
 def gera_config(root: Path) -> Path:
