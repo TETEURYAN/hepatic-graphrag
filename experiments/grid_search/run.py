@@ -1,6 +1,8 @@
 # %% [markdown]
 # # Experimentos GraphRAG — Grid de Configurações
-# **Objetivo:** Avaliar 8 sistemas (4 modos × 2 community-levels) nos 141 prontuários do ground truth.
+# **Objetivo:** Avaliar 8 sistemas (4 modos × 2 community-levels) como
+# classificador multirrótulo (8 doenças hepáticas) nos 537 prontuários do
+# ground truth (`progresso/ground_truth_segunda_opiniao.csv`).
 #
 # | Sistema | Modo | Community Level |
 # |---|---|---|
@@ -53,9 +55,10 @@ from src.core.paths import (  # noqa: E402
 
 bootstrap_sys_path(Path(__file__).resolve().parent)
 
-from parser_doencas import DOENCAS_VALIDAS, extrai_doenca  # noqa: E402
+from parser_doencas import DOENCAS_VALIDAS, extrai_doencas  # noqa: E402
 from src.core.dataset.clinical_text import carrega_texto_por_prontuario  # noqa: E402
 from src.core.query.progress import ProgressTracker  # noqa: E402
+from src.core.query.prompts import monta_prompt_multilabel  # noqa: E402
 from src.core.query.runner import default_timeout, run_graphrag_query  # noqa: E402
 
 # Caminhos vêm de src/core/paths.py (sobrescrevíveis via .env) — ajuste lá,
@@ -118,40 +121,33 @@ else:
 # ## Célula 3 — Funções principais
 
 # %%
-def monta_prompt(pront_id: str, texto: str) -> str:
-    """Monta o prompt clínico para classificação."""
-    doencas = ", ".join(DOENCAS_VALIDAS[:-1]) + " ou Nenhuma"
-    return (
-        f"Abaixo estão as evoluções/anamneses de um único paciente, "
-        f"extraídas do prontuário eletrônico (nº {pront_id}). "
-        f"Com base EXCLUSIVAMENTE nesse conteúdo (usando seu conhecimento médico geral apenas para interpretá-lo), "
-        f"qual é a doença hepática principal desse paciente? "
-        f"Escolha apenas uma entre: {doencas}. "
-        f"Se nenhuma dessas condições estiver claramente documentada, responda 'Nenhuma'. "
-        f"Responda em uma frase curta, citando apenas o nome da doença.\n"
-        f"--- PRONTUÁRIO {pront_id} ---\n"
-        f"{texto[:8000]}\n"  # limita para não estourar contexto
-        f"--- FIM DO PRONTUÁRIO {pront_id} ---"
-    )
-
-
 def roda_query(pront_id: str, texto: str, method: str, community_level: int) -> dict:
-    """Executa uma query no GraphRAG (via src.core.query.runner) e devolve o resultado."""
-    prompt = monta_prompt(pront_id, texto)
+    """Executa uma query no GraphRAG (via src.core.query.runner) e devolve o resultado.
+
+    Multirrótulo de verdade (migrado de single-label em 2026-11-02): o prompt
+    (`src/core/query/prompts.py`, template `prompts/query/multilabel/extraction_v3.txt`)
+    e o parser (`parser_doencas.extrai_doencas`, plural) são os MESMOS usados
+    por `standalone_grid_multilabel.py` — o script que de fato gerou os
+    resultados publicados no TCC. Antes desta migração, `run.py` pedia só 1
+    doença por prontuário (`"Single sentence"`), então o caminho de
+    reprodução "oficial" documentado no README não reproduzia os números
+    reais do trabalho.
+    """
+    prompt = monta_prompt_multilabel(pront_id, texto, DOENCAS_VALIDAS)
     resposta_raw, sucesso, duracao = run_graphrag_query(
         query=prompt,
         root=GRAPHRAG_ROOT,
         data=GRAPHRAG_DATA,
         method=method,
         community_level=community_level,
-        response_type="Single sentence",
+        response_type="Only the <RESPOSTA>...</RESPOSTA> block requested, nothing else",
         timeout=default_timeout(method),
     )
 
     if not sucesso and resposta_raw.startswith("ERROR: query timed out"):
         return {
             "prontuario_id": pront_id,
-            "doenca_prevista": "TIMEOUT",
+            "doencas_previstas": ["TIMEOUT"],
             "resposta_raw": "",
             "duracao_s": duracao,
             "status": "timeout",
@@ -159,13 +155,13 @@ def roda_query(pront_id: str, texto: str, method: str, community_level: int) -> 
             "timestamp": datetime.now().isoformat(),
         }
 
-    doenca = extrai_doenca(resposta_raw) if sucesso else "ERRO"
+    doencas = sorted(extrai_doencas(resposta_raw)) if sucesso else ["ERRO"]
     status = "ok" if sucesso else "erro_returncode"
 
     return {
         "prontuario_id": pront_id,
-        "doenca_prevista": doenca,
-        "resposta_raw": resposta_raw[:500],
+        "doencas_previstas": doencas,
+        "resposta_raw": resposta_raw[:1500],
         "duracao_s": duracao,
         "status": status,
         "returncode": 0 if sucesso else -1,
@@ -174,11 +170,21 @@ def roda_query(pront_id: str, texto: str, method: str, community_level: int) -> 
 
 
 def salva_csv_sistema(sistema_id: str, progresso: dict, sistema_cfg: dict):
-    """Salva CSV parcial/final de um sistema."""
+    """Salva CSV parcial/final de um sistema.
+
+    `doencas_previstas` é uma lista no JSON de progresso (nativo), mas vira
+    string `;`-separada no CSV (CSV não representa listas de forma nativa) —
+    mesmo formato usado em `standalone_grid_multilabel.py`, lido de volta por
+    `analyze.py` via `.split(";")`.
+    """
     linhas = list(progresso.values())
     if not linhas:
         return
     df = pd.DataFrame(linhas)
+    if "doencas_previstas" in df.columns:
+        df["doencas_previstas"] = df["doencas_previstas"].apply(
+            lambda v: ";".join(v) if isinstance(v, list) else v
+        )
     df["method"] = sistema_cfg["method"]
     df["community_level"] = sistema_cfg["community_level"]
     df["sistema_id"] = sistema_id
@@ -267,7 +273,7 @@ else:
             if not texto:
                 tracker.registra(pront_id, {
                     "prontuario_id": pront_id,
-                    "doenca_prevista": "SEM_TEXTO",
+                    "doencas_previstas": ["SEM_TEXTO"],
                     "resposta_raw": "",
                     "duracao_s": 0,
                     "status": "sem_texto",
@@ -289,7 +295,8 @@ else:
             resultado = roda_query(pront_id, texto, method, level)
 
             status_icon = "✔" if resultado["status"] == "ok" else "⚠" if resultado["status"] == "timeout" else "✗"
-            print(f"{status_icon} {resultado['doenca_prevista']:<30} [{resultado['duracao_s']}s]")
+            doencas_str = ", ".join(resultado["doencas_previstas"]) or "Nenhuma"
+            print(f"{status_icon} {doencas_str:<40} [{resultado['duracao_s']}s]")
 
             tracker.registra(pront_id, resultado)
             salva_csv_sistema(sid, tracker._dados, sistema)

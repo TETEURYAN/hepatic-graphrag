@@ -36,14 +36,22 @@ def bootstrap_sys_path(*dirs: Path) -> None:
             sys.path.insert(0, d)
 
 
+def _resolve_relativo(valor: str) -> Path:
+    # caminhos relativos no .env são relativos à raiz do repositório, e não ao
+    # diretório de onde o script foi chamado (antes, rodar um script de dentro de
+    # experiments/grid_search/ com GROUND_TRUTH_CSV=progresso/... falhava)
+    p = Path(valor)
+    return p if p.is_absolute() else REPO_ROOT / p
+
+
 def _env_path(var: str, default: Path) -> Path:
     valor = os.environ.get(var)
-    return Path(valor) if valor else default
+    return _resolve_relativo(valor) if valor else default
 
 
 def _env_path_optional(var: str) -> Path | None:
     valor = os.environ.get(var)
-    return Path(valor) if valor else None
+    return _resolve_relativo(valor) if valor else None
 
 
 # ── Índices GraphRAG (pasta `experimentos/`, local e nunca versionada) ────
