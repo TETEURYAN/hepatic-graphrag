@@ -126,3 +126,53 @@ implementação de referência daqui pra frente.
 
 **Resultado**: `git status` limpo, nenhum arquivo sensível descoberto,
 árvore de trabalho reduzida a código ativo + `archive/` para histórico.
+
+## 2026-08-10 — Auditoria e correção de rótulos do ground truth
+
+Investigação da accuracy do grid_search (S4: 0.5872) levantou duas causas
+distintas de erro, na ordem em que foram isoladas:
+
+1. **7 prontuários sem texto-fonte** — a query nunca chega a rodar, a
+   previsão vira `SEM_TEXTO`, erro garantido em todos os 8 sistemas. Ver
+   `docs/analise_grid_sem_prontuarios_vazios.md`.
+2. **Rótulos do ground truth contraditos pelo próprio texto do prontuário**
+   — auditoria manual dos 20 prontuários onde mais sistemas erravam a
+   mesma classificação (`experiments/grid_search/inspect_confusions.py`),
+   lendo texto completo + multirrótulo bruto + comentário do anotador
+   (`progresso/anotacao_progresso.json`). 4 casos tinham evidência forte de
+   erro de anotação (sorologia contradizendo o rótulo, comentário do
+   próprio anotador demonstrando dúvida, ou raciocínio clínico sem lógica
+   válida) e foram corrigidos em `progresso/ground_truth_anotado.csv` (e
+   `anotacao_progresso.json`, mantidos em sincronia), preservando o
+   comentário original + uma nota `[CORRIGIDO ...]` com o motivo, para
+   trilha de auditoria:
+
+   | Prontuário | Rótulo anterior | Rótulo corrigido | Motivo |
+   |---|---|---|---|
+   | PRONT-033 | hepatite_b | esteatose_hepatica | sorologia HBV negativa (HBsAg/anti-HBc NR); conduta recomenda vacinação p/ hepatite B; RM cita esteatose |
+   | PRONT-053 | esteatose_hepatica | hipertensao_portal | adolescente com varizes esofágicas, shunt esplenorrenal, síndrome de HP; zero menção a esteatose no texto; schisto negativo 2x |
+   | PRONT-015 | hepatite_c | esquistossomose | texto abre com "hepatopatia crônica/HP de etiologia esquistomótica"; anti-HCV não reagente em 2 exames |
+   | PRONT-009 | esquistossomose | cirrose_hepatica | HD explícito "hepatopatia crônica de etiologia alcoólica, Child B (9)" — Child-Pugh é escala de gravidade de cirrose; schisto só indeterminado |
+   | PRONT-060 | esquistossomose | nenhuma | HD real é hemocromatose hereditária (ferritina >1300, sat. transferrina 80-117%) — doença fora das 8 classes do estudo; comentário original do anotador não tinha lógica clínica válida |
+
+   Os demais casos revisados (`PRONT-038`, `PRONT-044`, `PRONT-047`,
+   `PRONT-048`, `PRONT-050`, `PRONT-055`, `PRONT-012`, `PRONT-013`, `PRONT-016`)
+   ficaram como estavam — têm evidência real sustentando as duas leituras
+   (comorbidade genuína, sorologia indeterminada, doença tratada no
+   passado vs. ativa), então são julgamento de hierarquia causal, não erro.
+
+**Resultado final** (grid_search reprocessado, ground truth corrigido, 101
+avaliados após excluir os 7 sem-texto — ver
+`docs/analise_grid_sem_prontuarios_vazios.md` para a tabela completa dos 8
+sistemas):
+
+| Etapa | Accuracy (S4) | F1 macro (S4) | Cohen's Kappa (S4) |
+|---|---|---|---|
+| Parser corrigido, ground truth original | 0.5872 | 0.3628 | 0.4819 |
+| + exclui 7 sem-texto | 0.6275 | 0.4122 | 0.5220 |
+| + corrige 5 rótulos do ground truth | **0.6733** | **0.4517** | **0.5792** |
+
+O melhor sistema segue sendo **S4 (local, community-level 2)**. O erro
+residual (~33%) é dominado por sobre-previsão de `cirrose_hepatica` e
+`esquistossomose` como comorbidade/complicação em vez da causa raiz — ver
+`docs/analise_grid_sem_prontuarios_vazios.md`.

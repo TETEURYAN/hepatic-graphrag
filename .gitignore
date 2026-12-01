@@ -47,3 +47,12 @@ escrita-step-by-step/
 visualizacoes/
 .vscode/
 
+
+# artefatos de compilação LaTeX soltos na raiz (a monografia mora em ufal-tesis/)
+*.aux
+*.fdb_latexmk
+*.fls
+/main.log
+
+# anotações pessoais de atividades, não documentação do projeto
+docs/resumo_mensal_atividades.txt
