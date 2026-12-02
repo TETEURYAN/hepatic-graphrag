@@ -2,7 +2,7 @@
 # # Análise dos Resultados do Grid GraphRAG
 # **Objetivo:** ler os `.json`/`.csv` já gerados por `run.py`
 # (em `progresso_grid/` e `resultados_grid/`), reaplicar o parser de doença
-# corrigido (`parser_doencas.extrai_doenca`) e recalcular consolidação,
+# multirrótulo (`parser_doencas.extrai_doencas`) e recalcular consolidação,
 # métricas, testes estatísticos e visualizações — **sem rodar nenhuma query**.
 #
 # Rode este script depois de qualquer atualização em `parser_doencas.py` para
@@ -33,7 +33,7 @@ from src.core.paths import (  # noqa: E402
 
 bootstrap_sys_path(Path(__file__).resolve().parent)
 
-from parser_doencas import extrai_doenca  # noqa: E402
+from parser_doencas import extrai_doencas  # noqa: E402
 
 # Caminhos vêm de src/core/paths.py (sobrescrevíveis via .env)
 GROUND_TRUTH = GROUND_TRUTH_CSV
@@ -54,9 +54,10 @@ SISTEMAS = [
 ]
 
 # Colunas de rótulo multilabel do ground truth (uma flag binária por doença).
-# `doenca_prevista` ainda é single-label (o prompt atual pede só 1 doença por
-# vez), então cada predição vira um conjunto de 0 ou 1 rótulo até o prompt/
-# parser serem migrados para multilabel de fato.
+# `doencas_previstas` (migrado para multirrótulo de verdade em 2026-11-02) é
+# uma string `;`-separada (0 a N doenças) — mesmo formato usado por
+# `standalone_grid_multilabel.py`, o script que gerou os resultados
+# publicados.
 CLASSES_MULTILABEL = [
     "cirrose_hepatica",
     "esquistossomose",
@@ -71,7 +72,7 @@ CLASSES_MULTILABEL = [
 print("✔ Configuração carregada.")
 
 # %% [markdown]
-# ## Célula 2 — Reprocessa `doenca_prevista` a partir de `resposta_raw`
+# ## Célula 2 — Reprocessa `doencas_previstas` a partir de `resposta_raw`
 #
 # Fonte de verdade: `progresso_grid/progresso_S{n}.json` (tem `resposta_raw`
 # completo). Reescreve tanto o `.json` de progresso quanto o
@@ -96,22 +97,26 @@ def reprocessa_sistema(sistema_cfg: dict) -> pd.DataFrame:
     n_alterados = 0
     for pront_id, registro in progresso.items():
         if registro.get("status") != "ok":
-            continue  # TIMEOUT / ERRO / SEM_TEXTO já têm doenca_prevista correta
-        nova = extrai_doenca(registro.get("resposta_raw", ""))
-        if nova != registro.get("doenca_prevista"):
+            continue  # TIMEOUT / ERRO / SEM_TEXTO já têm doencas_previstas correta
+        nova = sorted(extrai_doencas(registro.get("resposta_raw", "")))
+        if nova != registro.get("doencas_previstas"):
             n_alterados += 1
-        registro["doenca_prevista"] = nova
+        registro["doencas_previstas"] = nova
 
     with open(path, "w", encoding="utf-8") as f:
         json.dump(progresso, f, ensure_ascii=False, indent=2)
 
     df = pd.DataFrame(list(progresso.values()))
+    if "doencas_previstas" in df.columns:
+        df["doencas_previstas"] = df["doencas_previstas"].apply(
+            lambda v: ";".join(v) if isinstance(v, list) else v
+        )
     df["method"] = sistema_cfg["method"]
     df["community_level"] = sistema_cfg["community_level"]
     df["sistema_id"] = sid
     df.to_csv(OUTPUT_DIR / f"resultado_{sid}.csv", index=False, encoding="utf-8-sig")
 
-    print(f"  {sid}: {len(df)} registros | {n_alterados} doenca_prevista corrigidas")
+    print(f"  {sid}: {len(df)} registros | {n_alterados} doencas_previstas corrigidas")
     return df
 
 
@@ -141,11 +146,11 @@ if dfs:
     gt = pd.read_csv(GROUND_TRUTH, dtype=str).fillna("")
     gt["prontuario_id"] = gt["prontuario_id"].str.strip()
 
-    # Pivot: prontuário × sistema → doença prevista
+    # Pivot: prontuário × sistema → doenças previstas (string `;`-separada)
     df_pivot = df_all.pivot_table(
         index="prontuario_id",
         columns="sistema_id",
-        values="doenca_prevista",
+        values="doencas_previstas",
         aggfunc="first",
     ).reset_index()
 
@@ -162,12 +167,10 @@ else:
 #
 # O ground truth é multilabel por natureza (8 flags de doença por
 # prontuário, independentes de `doenca_principal`). A predição de cada
-# sistema ainda é single-label — o prompt atual pede só 1 doença — então,
-# até o prompt/parser serem migrados, cada predição vira um conjunto com 0
-# (não identificado/sem texto/nenhuma) ou 1 rótulo. As métricas abaixo já
-# usam a formulação multilabel (`MultiLabelBinarizer` + métricas de
-# `sklearn.metrics` para multirrótulo) para que nada precise mudar quando as
-# predições passarem a ser de fato multilabel.
+# sistema também é multirrótulo de verdade desde a migração de `run.py`
+# (2026-11-02) — `doencas_previstas` é uma string `;`-separada com 0 a N
+# doenças. As métricas abaixo usam `MultiLabelBinarizer` + métricas de
+# `sklearn.metrics` para multirrótulo.
 
 # %%
 from sklearn.metrics import accuracy_score, f1_score, hamming_loss, jaccard_score
@@ -180,7 +183,7 @@ def rotulos_verdadeiros(row) -> set:
 
 def rotulos_previstos(valor) -> set:
     v = (valor or "").strip()
-    return {v} if v in CLASSES_MULTILABEL else set()
+    return {d for d in v.split(";") if d in CLASSES_MULTILABEL}
 
 
 def bootstrap_f1_multilabel(Y_true, Y_pred, average="macro", n=5000):
@@ -199,7 +202,11 @@ resultados_metricas = []
 colunas_sistemas = []
 
 if "df_pivot" in dir() and len(df_pivot) > 0:
-    df_eval = df_pivot[df_pivot["doenca_principal"] != "nenhuma"].copy()
+    # Todos os prontuários entram na avaliação (inclusive os sem nenhuma das
+    # 8 doenças) — mesmo universo usado por `standalone_grid_multilabel.py`.
+    # Diferente da era single-label, aqui "nenhuma" é um rótulo válido: um
+    # sistema que corretamente não prevê nada também conta como acerto.
+    df_eval = df_pivot.copy()
 
     mlb = MultiLabelBinarizer(classes=CLASSES_MULTILABEL)
     Y_true = mlb.fit_transform(df_eval.apply(rotulos_verdadeiros, axis=1).tolist())
@@ -235,13 +242,19 @@ if "df_pivot" in dir() and len(df_pivot) > 0:
     df_metricas.to_csv(OUTPUT_DIR / "metricas_grid.csv", index=False, encoding="utf-8-sig")
 
     print("Métricas multilabel por sistema (ordenado por F1 macro):\n")
-    print("Nota: predições ainda são single-label (0 ou 1 rótulo por prontuário) até a migração do prompt/parser.\n")
     display(df_metricas)
 else:
     print("Execute a célula 3 primeiro.")
 
 # %% [markdown]
 # ## Célula 5 — Testes estatísticos (Friedman + Wilcoxon)
+#
+# "Acerto" aqui é exact-match multirrótulo (conjunto previsto == conjunto do
+# ground truth, usando as 8 colunas binárias de `CLASSES_MULTILABEL` — não
+# `doenca_principal`, que é só a doença de maior destaque e não captura
+# comorbidades). Nota: a monografia não usa Friedman/Wilcoxon (os testes do
+# texto estão nos scripts de hipóteses em `adhoc/`) — esta célula fica como
+# análise exploratória complementar.
 
 # %%
 from itertools import combinations
@@ -249,13 +262,16 @@ from itertools import combinations
 from scipy.stats import friedmanchisquare, wilcoxon
 
 if "df_pivot" in dir() and len(colunas_sistemas) >= 2:
-    df_eval = df_pivot[df_pivot["doenca_principal"] != "nenhuma"].copy()
-    y_true = df_eval["doenca_principal"].tolist()
+    df_eval = df_pivot.copy()
+    conjuntos_verdadeiros = df_eval.apply(rotulos_verdadeiros, axis=1).tolist()
 
     acertos = {}
     for sid in colunas_sistemas:
-        y_pred = df_eval[sid].fillna("nao_identificado").tolist()
-        acertos[sid] = [1 if yt == yp else 0 for yt, yp in zip(y_true, y_pred)]
+        conjuntos_previstos = df_eval[sid].fillna("").apply(rotulos_previstos).tolist()
+        acertos[sid] = [
+            1 if prev == verd else 0
+            for verd, prev in zip(conjuntos_verdadeiros, conjuntos_previstos)
+        ]
 
     grupos = [acertos[sid] for sid in colunas_sistemas]
     if len(grupos) >= 3:
@@ -382,20 +398,23 @@ if "df_metricas" in dir() and len(df_metricas) > 0:
     _mostra(fig)
 
     if "df_pivot" in dir():
-        df_eval = df_pivot[df_pivot["doenca_principal"] != "nenhuma"].copy()
-        y_true = df_eval["doenca_principal"].tolist()
+        df_eval = df_pivot.copy()
+        conjuntos_verdadeiros = df_eval.apply(rotulos_verdadeiros, axis=1).tolist()
         heatmap_data = pd.DataFrame(index=df_eval["prontuario_id"])
         for sid in colunas_sistemas:
-            y_pred = df_eval[sid].fillna("nao_identificado").tolist()
-            heatmap_data[sid] = [1 if yt == yp else 0 for yt, yp in zip(y_true, y_pred)]
+            conjuntos_previstos = df_eval[sid].fillna("").apply(rotulos_previstos).tolist()
+            heatmap_data[sid] = [
+                1 if verd == prev else 0
+                for verd, prev in zip(conjuntos_verdadeiros, conjuntos_previstos)
+            ]
 
         fig, ax = plt.subplots(figsize=(12, max(6, len(heatmap_data) // 8)))
         sns.heatmap(heatmap_data.T, cmap="RdYlGn", vmin=0, vmax=1,
-                    cbar_kws={"label": "1=acerto / 0=erro"},
+                    cbar_kws={"label": "1=acerto exato / 0=erro"},
                     xticklabels=False, ax=ax)
-        ax.set_title("Acertos por Prontuário × Sistema", fontsize=13, fontweight="bold")
+        ax.set_title("Acertos (exact-match) por Prontuário × Sistema", fontsize=13, fontweight="bold")
         ax.set_ylabel("Sistema")
-        ax.set_xlabel("Prontuários (141)")
+        ax.set_xlabel(f"Prontuários ({len(heatmap_data)})")
         plt.tight_layout()
         plt.savefig(OUTPUT_DIR / "fig_heatmap_acertos.png", bbox_inches="tight")
         _mostra(fig)
@@ -407,23 +426,35 @@ else:
 
 # %%
 if "df_pivot" in dir() and len(colunas_sistemas) > 1:
-    df_eval = df_pivot[df_pivot["doenca_principal"] != "nenhuma"].copy()
+    df_eval = df_pivot.copy()
+    conjuntos_verdadeiros = df_eval.apply(rotulos_verdadeiros, axis=1).tolist()
 
     def ima(row, cols):
-        """Inter-Mode Agreement: proporção de modos que concordam na doença mais votada."""
-        votos = [row[c] for c in cols if pd.notna(row[c]) and row[c] != ""]
+        """Inter-Mode Agreement: proporção de modos cujo conjunto previsto
+        coincide com o conjunto (previsto) mais comum entre os sistemas."""
+        votos = [frozenset(rotulos_previstos(row.get(c, ""))) for c in cols]
         if not votos:
             return 0
         moda = max(set(votos), key=votos.count)
         return votos.count(moda) / len(votos)
 
     df_eval["ima"] = df_eval.apply(lambda r: ima(r, colunas_sistemas), axis=1)
-    df_eval["acerto_algum"] = df_eval.apply(
-        lambda r: any(r[s] == r["doenca_principal"] for s in colunas_sistemas), axis=1
-    )
-    df_eval["acerto_todos"] = df_eval.apply(
-        lambda r: all(r[s] == r["doenca_principal"] for s in colunas_sistemas), axis=1
-    )
+    acertos_por_sistema = {
+        sid: [
+            verd == prev
+            for verd, prev in zip(
+                conjuntos_verdadeiros,
+                df_eval[sid].fillna("").apply(rotulos_previstos).tolist(),
+            )
+        ]
+        for sid in colunas_sistemas
+    }
+    df_eval["acerto_algum"] = [
+        any(acertos_por_sistema[s][i] for s in colunas_sistemas) for i in range(len(df_eval))
+    ]
+    df_eval["acerto_todos"] = [
+        all(acertos_por_sistema[s][i] for s in colunas_sistemas) for i in range(len(df_eval))
+    ]
 
     print("Inter-Mode Agreement (IMA):")
     print(f'  IMA médio          : {df_eval["ima"].mean():.4f}')
